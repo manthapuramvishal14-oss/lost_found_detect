@@ -251,14 +251,16 @@ $$;
 -- ----------------------------------------------------------------------------
 -- PUBLIC SAFE VIEWS (Exclude private ownership fields & contact details)
 -- ----------------------------------------------------------------------------
-create or replace view public.public_lost_items as
+create or replace view public.public_lost_items
+with (security_invoker = true) as
 select
   id, title, category, description, image_url, visual_attributes,
   lost_date, lost_time, location_name, distinguishing_features,
   status, is_demo, created_at, updated_at
 from public.lost_items;
 
-create or replace view public.public_found_items as
+create or replace view public.public_found_items
+with (security_invoker = true) as
 select
   id, title, category, description, image_url, visual_attributes,
   found_date, found_time, location_name,
@@ -278,43 +280,55 @@ alter table public.notifications enable row level security;
 alter table public.recovery_records enable row level security;
 alter table public.agent_activity enable row level security;
 
--- Profiles: users can view/update own profile; moderators can view all
+-- Profiles: users can view/update own non-role fields; moderators can view all
+drop policy if exists "Profiles read own or moderator" on public.profiles;
 create policy "Profiles read own or moderator"
   on public.profiles for select
   using (auth.uid() = id or public.is_moderator());
 
+drop policy if exists "Profiles update own" on public.profiles;
 create policy "Profiles update own"
   on public.profiles for update
-  using (auth.uid() = id);
+  using (auth.uid() = id)
+  with check (
+    auth.uid() = id
+    and role = (select p.role from public.profiles p where p.id = auth.uid())
+  );
 
 -- Lost Items: owner or moderator has full access to their rows (including private_details)
--- Public demo rows or non-private discovery should go through server routes or public_lost_items view
+drop policy if exists "Lost items owner or moderator select" on public.lost_items;
 create policy "Lost items owner or moderator select"
   on public.lost_items for select
   using (auth.uid() = user_id or public.is_moderator() or is_demo = true);
 
+drop policy if exists "Lost items authenticated insert" on public.lost_items;
 create policy "Lost items authenticated insert"
   on public.lost_items for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Lost items owner or moderator update" on public.lost_items;
 create policy "Lost items owner or moderator update"
   on public.lost_items for update
   using (auth.uid() = user_id or public.is_moderator());
 
 -- Found Items: finder or moderator has full access
+drop policy if exists "Found items finder or moderator select" on public.found_items;
 create policy "Found items finder or moderator select"
   on public.found_items for select
   using (auth.uid() = user_id or public.is_moderator() or is_demo = true);
 
+drop policy if exists "Found items authenticated insert" on public.found_items;
 create policy "Found items authenticated insert"
   on public.found_items for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Found items finder or moderator update" on public.found_items;
 create policy "Found items finder or moderator update"
   on public.found_items for update
   using (auth.uid() = user_id or public.is_moderator());
 
 -- Matches: participants or moderators can read
+drop policy if exists "Matches participant or moderator select" on public.matches;
 create policy "Matches participant or moderator select"
   on public.matches for select
   using (
@@ -325,30 +339,35 @@ create policy "Matches participant or moderator select"
   );
 
 -- Verification Questions: ONLY moderators or server service role may read expected_answer_private directly.
--- Claimants receive sanitized questions via server API routes that strip expected_answer_private.
+drop policy if exists "Verification questions moderator only" on public.verification_questions;
 create policy "Verification questions moderator only"
   on public.verification_questions for select
   using (public.is_moderator());
 
 -- Verification Answers: only the claimant who submitted or moderator can view
+drop policy if exists "Verification answers claimant or moderator select" on public.verification_answers;
 create policy "Verification answers claimant or moderator select"
   on public.verification_answers for select
   using (auth.uid() = claimant_id or public.is_moderator());
 
+drop policy if exists "Verification answers claimant insert" on public.verification_answers;
 create policy "Verification answers claimant insert"
   on public.verification_answers for insert
   with check (auth.uid() = claimant_id);
 
 -- Notifications: only recipient can read/update
+drop policy if exists "Notifications own select" on public.notifications;
 create policy "Notifications own select"
   on public.notifications for select
   using (auth.uid() = user_id or is_demo = true);
 
+drop policy if exists "Notifications own update" on public.notifications;
 create policy "Notifications own update"
   on public.notifications for update
   using (auth.uid() = user_id);
 
 -- Recovery Records: participants or moderators
+drop policy if exists "Recovery records participant or moderator select" on public.recovery_records;
 create policy "Recovery records participant or moderator select"
   on public.recovery_records for select
   using (
@@ -363,6 +382,7 @@ create policy "Recovery records participant or moderator select"
   );
 
 -- Agent Activity: readable for demo & moderators/participants
+drop policy if exists "Agent activity read" on public.agent_activity;
 create policy "Agent activity read"
   on public.agent_activity for select
   using (true);
@@ -374,10 +394,12 @@ insert into storage.buckets (id, name, public)
 values ('item-images', 'item-images', true)
 on conflict (id) do nothing;
 
+drop policy if exists "Public read item images" on storage.objects;
 create policy "Public read item images"
   on storage.objects for select
   using (bucket_id = 'item-images');
 
+drop policy if exists "Authenticated upload item images" on storage.objects;
 create policy "Authenticated upload item images"
   on storage.objects for insert
   with check (bucket_id = 'item-images' and auth.role() = 'authenticated');
