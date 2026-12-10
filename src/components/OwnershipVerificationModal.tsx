@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -28,6 +28,11 @@ export function OwnershipVerificationModal({
   onClose: () => void;
 }) {
   const { data, refresh } = useAppState();
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+  }, []);
   const isVerifiedModerator =
     data?.auth?.role === "moderator" || data?.auth?.role === "admin";
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -131,9 +136,10 @@ export function OwnershipVerificationModal({
             </div>
           </div>
           <button
+            ref={closeButtonRef}
             onClick={onClose}
             aria-label="Close ownership verification dialog"
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-indigo-400"
           >
             <X className="h-5 w-5" />
           </button>
@@ -179,6 +185,7 @@ export function OwnershipVerificationModal({
           )}
 
           {/* Evaluation Result Screen */}
+          <div aria-live="polite">
           {evalResponse && (
             <div
               className={`rounded-xl p-4 border space-y-3 ${
@@ -223,6 +230,7 @@ export function OwnershipVerificationModal({
               </div>
             </div>
           )}
+          </div>
 
           {/* Questions Form */}
           {match.questions.length === 0 ? (
@@ -322,7 +330,7 @@ export function OwnershipVerificationModal({
                     <span className="font-semibold text-slate-800">
                       Outcome: {ans.outcome} ({ans.aiSimilarityScore}%)
                     </span>
-                    <span className="text-slate-400">
+                    <span className="text-slate-600">
                       {new Date(ans.createdAt).toLocaleString()}
                     </span>
                   </div>

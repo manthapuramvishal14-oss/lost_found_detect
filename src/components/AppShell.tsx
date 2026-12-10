@@ -68,6 +68,12 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Desktop Dark Navy Sidebar */}
       <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B132B] text-slate-100 border-r border-slate-800/80">
         <div className="flex h-16 items-center gap-3 px-6 border-b border-slate-800/80">
@@ -325,7 +331,11 @@ export function AppShell({
           )}
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto focus:outline-none"
+        >
           {children}
         </main>
       </div>

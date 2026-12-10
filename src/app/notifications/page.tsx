@@ -135,7 +135,7 @@ export default function NotificationsPage() {
                   <p className="text-xs text-slate-600 leading-relaxed">
                     {n.message}
                   </p>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-slate-600">
                     {new Date(n.createdAt).toLocaleString()} • Target:{" "}
                     {n.targetPersona.toUpperCase()}
                   </div>

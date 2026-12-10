@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api-utils";
 import {
   authorizeModeratorAction,
   resolveRequestAuth,
   toSafeSanitizePersona,
 } from "@/lib/auth";
 import {
-  DatabasePersistenceError,
   listAgentActivity,
   listFoundItems,
   listHydratedMatches,
@@ -69,18 +69,11 @@ export async function GET(req: NextRequest) {
       agentActivity,
     });
   } catch (error) {
-    if (error instanceof DatabasePersistenceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode }
-      );
-    }
-    console.error("[GET /api/overview]", error);
-    const detail =
-      error instanceof Error ? error.message : "Failed to load application state.";
-    return NextResponse.json(
-      { error: `Failed to load application state: ${detail}` },
-      { status: 500 }
+    return handleApiError(
+      "GET /api/overview",
+      error,
+      "Failed to load application state",
+      true
     );
   }
 }

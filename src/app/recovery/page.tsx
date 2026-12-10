@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import {
   CalendarClock,
   CheckCircle2,
@@ -18,16 +19,8 @@ import {
   DemoBadge,
   RecoveryStageBadge,
 } from "@/components/StatusBadges";
+import { RECOVERY_PIPELINE_STAGES } from "@/lib/constants";
 import type { HydratedMatch, RecoveryStage } from "@/types/domain";
-
-const PIPELINE_STAGES: Array<{ key: RecoveryStage; label: string }> = [
-  { key: "REPORTED", label: "Reported" },
-  { key: "MATCH_FOUND", label: "Match Found" },
-  { key: "VERIFICATION_PENDING", label: "Verification Pending" },
-  { key: "VERIFIED", label: "Verified" },
-  { key: "HANDOVER_ARRANGED", label: "Handover Arranged" },
-  { key: "RECOVERED", label: "Recovered" },
-];
 
 export default function RecoveryTrackingPage() {
   const { data, persona, refresh } = useAppState();
@@ -98,7 +91,7 @@ export default function RecoveryTrackingPage() {
 
       <div className="space-y-6">
         {matches.map((m) => {
-          const currentIdx = PIPELINE_STAGES.findIndex(
+          const currentIdx = RECOVERY_PIPELINE_STAGES.findIndex(
             (s) => s.key === m.recovery.currentStage
           );
           const isRecovered = m.recovery.currentStage === "RECOVERED";
@@ -127,10 +120,13 @@ export default function RecoveryTrackingPage() {
               {/* Header */}
               <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <img
+                  <Image
                     src={m.lostItem.imageUrl ?? "/demo/lost-wallet.svg"}
                     alt={m.lostItem.title}
-                    className="h-11 w-11 rounded-xl object-cover border border-slate-200"
+                    width={44}
+                    height={44}
+                    className="h-11 w-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                    unoptimized
                   />
                   <div>
                     <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -154,7 +150,7 @@ export default function RecoveryTrackingPage() {
               <div className="p-6 space-y-6">
                 {/* 6-Stage Stepper */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                  {PIPELINE_STAGES.map((stage, idx) => {
+                  {RECOVERY_PIPELINE_STAGES.map((stage, idx) => {
                     const completed = idx <= currentIdx;
                     const active = idx === currentIdx;
                     return (
@@ -165,7 +161,7 @@ export default function RecoveryTrackingPage() {
                             ? "bg-gradient-to-br from-blue-600 to-purple-600 text-white border-transparent shadow-sm"
                             : completed
                             ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                            : "bg-slate-50 border-slate-200 text-slate-400"
+                            : "bg-slate-50 border-slate-200 text-slate-600"
                         }`}
                       >
                         <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">

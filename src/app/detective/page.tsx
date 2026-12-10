@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -19,6 +20,7 @@ import {
   DemoBadge,
   ScoreBar,
 } from "@/components/StatusBadges";
+import { ITEM_CATEGORIES } from "@/lib/constants";
 import type {
   AgentActivityRecord,
   EvidencePoint,
@@ -50,18 +52,6 @@ interface DetectiveResponse {
   timeline: AgentActivityRecord[];
   safetyNotice: string;
 }
-
-const CATEGORIES: ItemCategory[] = [
-  "Wallet",
-  "Water Bottle",
-  "ID Card",
-  "Electronics",
-  "Keys",
-  "Bag / Backpack",
-  "Accessories",
-  "Documents",
-  "Other",
-];
 
 export default function AIDetectivePage() {
   const [mode, setMode] = useState<"lost" | "found">("lost");
@@ -242,13 +232,16 @@ export default function AIDetectivePage() {
           {/* Image Upload & Animated Scanner Preview */}
           <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 h-48 flex items-center justify-center">
             {imageUrl ? (
-              <img
+              <Image
                 src={imageUrl}
                 alt="Investigation target"
-                className="h-full w-full object-cover"
+                fill
+                sizes="(max-width: 1024px) 100vw, 420px"
+                className="object-cover"
+                unoptimized
               />
             ) : (
-              <span className="text-xs text-slate-400">No image selected</span>
+              <span className="text-xs text-slate-300">No image selected</span>
             )}
             {investigating && (
               <div className="absolute inset-0 bg-indigo-950/50 backdrop-blur-[1px]">
@@ -289,7 +282,7 @@ export default function AIDetectivePage() {
               onChange={(e) => setCategory(e.target.value as ItemCategory)}
               className="rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white focus:border-indigo-500 focus:outline-none"
             >
-              {CATEGORIES.map((c) => (
+              {ITEM_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -384,7 +377,7 @@ export default function AIDetectivePage() {
         </form>
 
         {/* Right: Investigation Results */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-7 space-y-6" aria-live="polite">
           {!result ? (
             <div className="rounded-2xl bg-white border border-slate-200/80 p-12 text-center space-y-3">
               <div className="h-14 w-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
@@ -431,7 +424,7 @@ export default function AIDetectivePage() {
 
                 <div className="grid sm:grid-cols-2 gap-3 text-xs">
                   <div className="rounded-xl bg-slate-50 p-3 border border-slate-200/80">
-                    <span className="text-slate-400 font-semibold block">
+                    <span className="text-slate-600 font-semibold block">
                       Category &amp; Shape
                     </span>
                     <span className="font-bold text-slate-900">
@@ -440,7 +433,7 @@ export default function AIDetectivePage() {
                     </span>
                   </div>
                   <div className="rounded-xl bg-slate-50 p-3 border border-slate-200/80">
-                    <span className="text-slate-400 font-semibold block">
+                    <span className="text-slate-600 font-semibold block">
                       Material &amp; Brand
                     </span>
                     <span className="font-bold text-slate-900">
@@ -449,7 +442,7 @@ export default function AIDetectivePage() {
                     </span>
                   </div>
                   <div className="rounded-xl bg-slate-50 p-3 border border-slate-200/80">
-                    <span className="text-slate-400 font-semibold block">
+                    <span className="text-slate-600 font-semibold block">
                       Primary Colors
                     </span>
                     <span className="font-bold text-slate-900">
@@ -457,7 +450,7 @@ export default function AIDetectivePage() {
                     </span>
                   </div>
                   <div className="rounded-xl bg-slate-50 p-3 border border-slate-200/80">
-                    <span className="text-slate-400 font-semibold block">
+                    <span className="text-slate-600 font-semibold block">
                       Observed Marks
                     </span>
                     <span className="font-bold text-slate-900">
@@ -514,15 +507,18 @@ export default function AIDetectivePage() {
                     </div>
 
                     <div className="grid sm:grid-cols-12 gap-4 items-center">
-                      <div className="sm:col-span-4 h-32 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
+                      <div className="relative sm:col-span-4 h-32 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
                         {cand.targetImageUrl ? (
-                          <img
+                          <Image
                             src={cand.targetImageUrl}
                             alt={cand.targetTitle}
-                            className="h-full w-full object-cover"
+                            fill
+                            sizes="(max-width: 640px) 100vw, 240px"
+                            className="object-cover"
+                            unoptimized
                           />
                         ) : (
-                          <span className="text-xs text-slate-400">
+                          <span className="text-xs text-slate-600">
                             No photo
                           </span>
                         )}

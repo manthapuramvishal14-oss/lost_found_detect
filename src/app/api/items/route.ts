@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runAgenticPipelineForItem } from "@/lib/ai/coordinator";
+import { handleApiError } from "@/lib/api-utils";
 import { resolveRequestAuth, toSafeSanitizePersona } from "@/lib/auth";
+import { VALID_ITEM_CATEGORIES } from "@/lib/constants";
 import {
-  DatabasePersistenceError,
   listFoundItems,
   listLostItems,
   sanitizeFoundItem,
@@ -19,18 +20,6 @@ import type {
   MatchWeights,
 } from "@/types/domain";
 
-const VALID_CATEGORIES = new Set<ItemCategory>([
-  "Wallet",
-  "Water Bottle",
-  "ID Card",
-  "Electronics",
-  "Keys",
-  "Bag / Backpack",
-  "Accessories",
-  "Documents",
-  "Other",
-]);
-
 export async function GET(req: NextRequest) {
   try {
     const auth = await resolveRequestAuth(req);
@@ -44,16 +33,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ lostItems, foundItems });
   } catch (error) {
-    if (error instanceof DatabasePersistenceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode }
-      );
-    }
-    return NextResponse.json(
-      { error: "Failed to fetch items." },
-      { status: 500 }
-    );
+    return handleApiError("GET /api/items", error, "Failed to fetch items.");
   }
 }
 
@@ -93,7 +73,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!VALID_CATEGORIES.has(category)) {
+    if (!VALID_ITEM_CATEGORIES.has(category)) {
       return NextResponse.json(
         { error: "Please select a valid item category." },
         { status: 400 }
@@ -147,7 +127,10 @@ export async function POST(req: NextRequest) {
     const hints = [secretContents, uniqueMarks, distinguishingFeatures].filter(
       Boolean
     );
-    const weights = body.weights as Partial<MatchWeights> | undefined;
+    const weights =
+      body.weights && typeof body.weights === "object" && !Array.isArray(body.weights)
+        ? (body.weights as Partial<MatchWeights>)
+        : undefined;
 
     if (type === "lost") {
       const lostItem: LostItem = {
@@ -240,16 +223,10 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    if (error instanceof DatabasePersistenceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode }
-      );
-    }
-    console.error("[POST /api/items]", error);
-    return NextResponse.json(
-      { error: "Unable to process item submission." },
-      { status: 500 }
+    return handleApiError(
+      "POST /api/items",
+      error,
+      "Unable to process item submission."
     );
   }
 }

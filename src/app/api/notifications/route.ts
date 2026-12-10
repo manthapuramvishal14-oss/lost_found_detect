@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api-utils";
 import { resolveRequestAuth } from "@/lib/auth";
-import {
-  DatabasePersistenceError,
-  markNotificationRead,
-} from "@/lib/data-store";
+import { markNotificationRead } from "@/lib/data-store";
 import { parseJsonBody } from "@/lib/validation";
 
 export async function PATCH(req: NextRequest) {
@@ -35,16 +33,10 @@ export async function PATCH(req: NextRequest) {
     });
     return NextResponse.json({ ok: true });
   } catch (error) {
-    if (error instanceof DatabasePersistenceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode }
-      );
-    }
-    console.error("[PATCH /api/notifications]", error);
-    return NextResponse.json(
-      { error: "Failed to update notifications." },
-      { status: 500 }
+    return handleApiError(
+      "PATCH /api/notifications",
+      error,
+      "Failed to update notifications."
     );
   }
 }

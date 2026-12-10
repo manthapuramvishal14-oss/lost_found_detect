@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -24,19 +25,12 @@ import {
   RecoveryStageBadge,
   ScoreBar,
 } from "@/components/StatusBadges";
+import { ITEM_CATEGORIES } from "@/lib/constants";
 import type { HydratedMatch, ItemCategory, MatchStatus } from "@/types/domain";
 
-const CATEGORIES: Array<"ALL" | ItemCategory> = [
+const FILTER_CATEGORIES: Array<"ALL" | ItemCategory> = [
   "ALL",
-  "Wallet",
-  "Water Bottle",
-  "ID Card",
-  "Electronics",
-  "Keys",
-  "Bag / Backpack",
-  "Accessories",
-  "Documents",
-  "Other",
+  ...ITEM_CATEGORIES,
 ];
 
 const STATUSES: Array<{ value: "ALL" | MatchStatus; label: string }> = [
@@ -125,12 +119,32 @@ export default function MatchCenterPage() {
             }
             className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
           >
-            {CATEGORIES.map((c) => (
+            {FILTER_CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {c === "ALL" ? "All Categories" : c}
               </option>
             ))}
           </select>
+        </div>
+      </div>
+
+      {/* Transparent Scoring & Confidence Formula Legend */}
+      <div className="mb-6 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950">
+        <div>
+          <strong>Weighted Match Score:</strong> 40% Visual + 30% Description +
+          20% Location + 10% Time (ranking signal only, never proof of
+          ownership).
+        </div>
+        <div className="flex flex-wrap items-center gap-2 font-semibold text-[11px]">
+          <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5">
+            HIGH ≥75%
+          </span>
+          <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5">
+            MEDIUM 50–74%
+          </span>
+          <span className="rounded-full bg-slate-200 text-slate-700 px-2.5 py-0.5">
+            LOW &lt;50%
+          </span>
         </div>
       </div>
 
@@ -204,15 +218,18 @@ export default function MatchCenterPage() {
                           {match.lostItem.lostDate} • {match.lostItem.lostTime}
                         </span>
                       </div>
-                      <div className="h-44 rounded-xl bg-slate-900 overflow-hidden border border-slate-200 flex items-center justify-center">
+                      <div className="relative h-44 rounded-xl bg-slate-900 overflow-hidden border border-slate-200 flex items-center justify-center">
                         {match.lostItem.imageUrl ? (
-                          <img
+                          <Image
                             src={match.lostItem.imageUrl}
                             alt={match.lostItem.title}
-                            className="h-full w-full object-cover"
+                            fill
+                            sizes="(max-width: 768px) 100vw, 320px"
+                            className="object-cover"
+                            unoptimized
                           />
                         ) : (
-                          <span className="text-xs text-slate-400">
+                          <span className="text-xs text-slate-300">
                             No lost photo uploaded
                           </span>
                         )}
@@ -246,15 +263,18 @@ export default function MatchCenterPage() {
                           {match.foundItem.foundDate} • {match.foundItem.foundTime}
                         </span>
                       </div>
-                      <div className="h-44 rounded-xl bg-slate-200 overflow-hidden border border-slate-200 flex items-center justify-center">
+                      <div className="relative h-44 rounded-xl bg-slate-200 overflow-hidden border border-slate-200 flex items-center justify-center">
                         {match.foundItem.imageUrl ? (
-                          <img
+                          <Image
                             src={match.foundItem.imageUrl}
                             alt={match.foundItem.title}
-                            className="h-full w-full object-cover"
+                            fill
+                            sizes="(max-width: 768px) 100vw, 320px"
+                            className="object-cover"
+                            unoptimized
                           />
                         ) : (
-                          <span className="text-xs text-slate-500">
+                          <span className="text-xs text-slate-600">
                             No found photo uploaded
                           </span>
                         )}

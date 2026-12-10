@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   Activity,
@@ -55,6 +56,32 @@ export default function DashboardPage() {
           {error}
         </div>
       )}
+
+      {/* 7-Step Recovery Workflow Overview */}
+      <div className="mb-6 rounded-2xl bg-white border border-slate-200/80 px-5 py-4 shadow-xs">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 mb-2.5">
+          End-to-End Agentic Recovery Workflow
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {[
+            { label: "1. Report Lost", href: "/report-lost" },
+            { label: "2. Report Found", href: "/report-found" },
+            { label: "3. AI Vision Extraction", href: "/detective" },
+            { label: "4. Smart Matching (40/30/20/10)", href: "/matches" },
+            { label: "5. Private Verification", href: "/matches" },
+            { label: "6. Alerts", href: "/notifications" },
+            { label: "7. Handover & Recovery", href: "/recovery" },
+          ].map((step) => (
+            <Link
+              key={step.label}
+              href={step.href}
+              className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition"
+            >
+              {step.label}
+            </Link>
+          ))}
+        </div>
+      </div>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
@@ -201,7 +228,7 @@ export default function DashboardPage() {
                 <p className="text-xs text-slate-700 leading-snug">
                   {act.summary}
                 </p>
-                <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                <div className="flex items-center gap-2 text-[10px] text-slate-600">
                   <Clock className="h-3 w-3" />
                   {new Date(act.createdAt).toLocaleString()} • {act.modelUsed}
                 </div>
@@ -233,10 +260,13 @@ export default function DashboardPage() {
                 className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3 hover:border-indigo-300 transition"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <img
+                  <Image
                     src={m.lostItem.imageUrl ?? "/demo/lost-wallet.svg"}
                     alt={m.lostItem.title}
+                    width={48}
+                    height={48}
                     className="h-12 w-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                    unoptimized
                   />
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate flex items-center gap-2">

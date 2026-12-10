@@ -1,23 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api-utils";
 import { authorizeRecoveryUpdate, resolveRequestAuth } from "@/lib/auth";
+import { VALID_RECOVERY_STAGES } from "@/lib/constants";
 import {
   addNotificationDeduplicated,
-  DatabasePersistenceError,
   getHydratedMatchById,
   recordAgentActivity,
   updateRecoveryStage,
 } from "@/lib/data-store";
 import { parseJsonBody } from "@/lib/validation";
 import type { RecoveryStage } from "@/types/domain";
-
-const VALID_STAGES = new Set<RecoveryStage>([
-  "REPORTED",
-  "MATCH_FOUND",
-  "VERIFICATION_PENDING",
-  "VERIFIED",
-  "HANDOVER_ARRANGED",
-  "RECOVERED",
-]);
 
 export async function PATCH(req: NextRequest) {
   try {
@@ -44,7 +36,7 @@ export async function PATCH(req: NextRequest) {
         ? body.handoverNotes.trim()
         : undefined;
 
-    if (!matchId || !VALID_STAGES.has(stage)) {
+    if (!matchId || !VALID_RECOVERY_STAGES.has(stage)) {
       return NextResponse.json(
         { error: "Invalid matchId or recovery stage." },
         { status: 400 }
@@ -133,16 +125,10 @@ export async function PATCH(req: NextRequest) {
 
     return NextResponse.json({ ok: true, recovery: updated });
   } catch (error) {
-    if (error instanceof DatabasePersistenceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode }
-      );
-    }
-    console.error("[PATCH /api/recovery]", error);
-    return NextResponse.json(
-      { error: "Failed to update recovery status." },
-      { status: 500 }
+    return handleApiError(
+      "PATCH /api/recovery",
+      error,
+      "Failed to update recovery status."
     );
   }
 }

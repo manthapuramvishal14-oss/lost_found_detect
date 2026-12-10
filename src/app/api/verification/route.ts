@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { evaluateVerificationAnswers } from "@/lib/ai/gemini";
+import { handleApiError } from "@/lib/api-utils";
 import { authorizeModeratorAction, resolveRequestAuth } from "@/lib/auth";
 import {
   addNotificationDeduplicated,
-  DatabasePersistenceError,
   getHydratedMatchById,
   getRawQuestionsForMatch,
   recordAgentActivity,
@@ -119,13 +119,31 @@ export async function POST(req: NextRequest) {
     }
 
     // Claimant submits answers to Agent 3 questions
-    const submittedAnswers = Array.isArray(body.answers)
-      ? (body.answers as Array<{ questionId: string; answerText: string }>)
-      : [];
+    const rawAnswers = Array.isArray(body.answers) ? body.answers : [];
+    const submittedAnswers = rawAnswers
+      .filter(
+        (a): a is { questionId: string; answerText: string } =>
+          Boolean(a) &&
+          typeof a === "object" &&
+          typeof (a as Record<string, unknown>).questionId === "string" &&
+          typeof (a as Record<string, unknown>).answerText === "string"
+      )
+      .map((a) => ({
+        questionId: a.questionId.trim(),
+        answerText: a.answerText.trim(),
+      }))
+      .filter((a) => a.questionId.length > 0 && a.answerText.length > 0);
 
     if (submittedAnswers.length === 0) {
       return NextResponse.json(
-        { error: "Please answer at least one verification question." },
+        { error: "Please provide valid non-empty verification answers." },
+        { status: 400 }
+      );
+    }
+
+    if (submittedAnswers.some((a) => a.answerText.length > 2000)) {
+      return NextResponse.json(
+        { error: "Verification answers must be 2000 characters or fewer." },
         { status: 400 }
       );
     }
@@ -244,16 +262,10 @@ export async function POST(req: NextRequest) {
       isFallback: evalResult.isFallback,
     });
   } catch (error) {
-    if (error instanceof DatabasePersistenceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode }
-      );
-    }
-    console.error("[POST /api/verification]", error);
-    return NextResponse.json(
-      { error: "Verification evaluation failed." },
-      { status: 500 }
+    return handleApiError(
+      "POST /api/verification",
+      error,
+      "Verification evaluation failed."
     );
   }
 }

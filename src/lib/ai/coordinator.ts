@@ -34,6 +34,50 @@ export interface CoordinatorRunResult {
   activities: AgentActivityRecord[];
 }
 
+type PairScoreOutput = ReturnType<typeof scoreCandidatePair>;
+
+async function evaluatePairWithOptionalGemini(params: {
+  lost: LostItem;
+  found: FoundItem;
+  baseline: PairScoreOutput;
+  weights?: Partial<MatchWeights>;
+  imageCache: Map<string, Promise<{ mimeType: string; data: string } | null>>;
+}) {
+  // Skip redundant Gemini calls for obvious non-candidates (< 25%)
+  const reasoning =
+    params.baseline.scores.totalScore >= 25
+      ? await comparePairWithGemini({
+          lost: params.lost,
+          found: params.found,
+          baselineScores: params.baseline.scores,
+          evidencePoints: params.baseline.evidencePoints,
+          confidenceLevel: params.baseline.confidenceLevel,
+          imageCache: params.imageCache,
+        })
+      : {
+          summary: buildEvidenceSummary({
+            scores: params.baseline.scores,
+            evidencePoints: params.baseline.evidencePoints,
+            confidenceLevel: params.baseline.confidenceLevel,
+          }),
+          recommendedAction:
+            "Low candidate likelihood — keep monitoring new reports.",
+          modelUsed: "Weighted Engine v2",
+          isFallback: true,
+        };
+
+  const finalScored = reasoning.assessment
+    ? scoreCandidatePair(
+        params.lost,
+        params.found,
+        params.weights,
+        reasoning.assessment
+      )
+    : params.baseline;
+
+  return { reasoning, finalScored };
+}
+
 /**
  * Central AI Coordinator controlling the 4-stage agentic pipeline:
  * 1. Agent 1 — Image Intelligence
@@ -51,9 +95,7 @@ export async function runAgenticPipelineForItem(params: {
   const minScore = params.minCandidateScore ?? 52;
   const activities: AgentActivityRecord[] = [];
 
-  // --------------------------------------------------------------------------
   // STAGE 1: Agent 1 — Image Intelligence
-  // --------------------------------------------------------------------------
   const t1 = Date.now();
   const stage1 = await analyzeItemWithGemini({
     title: params.item.title,
@@ -94,9 +136,7 @@ export async function runAgenticPipelineForItem(params: {
     })
   );
 
-  // --------------------------------------------------------------------------
   // STAGE 2: Agent 2 — Smart Matching
-  // --------------------------------------------------------------------------
   const t2 = Date.now();
   const { lostItems, foundItems } = await getAllRawItems();
   const oppositeList = params.type === "lost" ? foundItems : lostItems;
@@ -123,45 +163,20 @@ export async function runAgenticPipelineForItem(params: {
   >();
   const evaluatedCandidates = [];
   for (const pair of shortlisted) {
-    // Skip redundant Gemini pairwise calls for obvious non-candidates (< 25%)
-    const geminiResult =
-      pair.baseline.scores.totalScore >= 25
-        ? await comparePairWithGemini({
-            lost: pair.lost,
-            found: pair.found,
-            baselineScores: pair.baseline.scores,
-            evidencePoints: pair.baseline.evidencePoints,
-            confidenceLevel: pair.baseline.confidenceLevel,
-            imageCache,
-          })
-        : {
-            summary: buildEvidenceSummary({
-              scores: pair.baseline.scores,
-              evidencePoints: pair.baseline.evidencePoints,
-              confidenceLevel: pair.baseline.confidenceLevel,
-            }),
-            recommendedAction:
-              "Low candidate likelihood — keep monitoring new reports.",
-            modelUsed: "Weighted Engine v2",
-            isFallback: true,
-          };
-
-    // Recompute using configured weights + Gemini multimodal assessment so math stays 100% consistent
-    const finalScored = geminiResult.assessment
-      ? scoreCandidatePair(
-          pair.lost,
-          pair.found,
-          params.weights,
-          geminiResult.assessment
-        )
-      : pair.baseline;
+    const { reasoning, finalScored } = await evaluatePairWithOptionalGemini({
+      lost: pair.lost,
+      found: pair.found,
+      baseline: pair.baseline,
+      weights: params.weights,
+      imageCache,
+    });
 
     if (finalScored.scores.totalScore >= minScore) {
       evaluatedCandidates.push({
         lost: pair.lost,
         found: pair.found,
         scored: finalScored,
-        reasoning: geminiResult,
+        reasoning,
       });
     }
   }
@@ -173,11 +188,9 @@ export async function runAgenticPipelineForItem(params: {
   const savedMatches: MatchRecord[] = [];
 
   for (const pair of topCandidates) {
-    const matchId = crypto.randomUUID();
     const now = new Date().toISOString();
-
     const record: MatchRecord = {
-      id: matchId,
+      id: crypto.randomUUID(),
       lostItemId: pair.lost.id,
       foundItemId: pair.found.id,
       scores: pair.scored.scores,
@@ -194,8 +207,7 @@ export async function runAgenticPipelineForItem(params: {
       updatedAt: now,
     };
 
-    const persisted = await upsertMatch(record);
-    savedMatches.push(persisted);
+    savedMatches.push(await upsertMatch(record));
   }
 
   activities.push(
@@ -224,9 +236,7 @@ export async function runAgenticPipelineForItem(params: {
     })
   );
 
-  // --------------------------------------------------------------------------
-  // STAGE 3: Agent 3 — Ownership Verification (for top candidates)
-  // --------------------------------------------------------------------------
+  // STAGE 3: Agent 3 — Ownership Verification
   const t3 = Date.now();
   let totalQuestionsGenerated = 0;
   let stage3Fallback = true;
@@ -272,9 +282,7 @@ export async function runAgenticPipelineForItem(params: {
     })
   );
 
-  // --------------------------------------------------------------------------
   // STAGE 4: Agent 4 — Notification & Recovery
-  // --------------------------------------------------------------------------
   const t4 = Date.now();
   let alertsDispatched = 0;
 
@@ -374,6 +382,7 @@ export async function runDetectiveInvestigation(params: {
     durationMs: Date.now() - t1,
   });
 
+  const now = new Date().toISOString();
   const probeLost: LostItem = {
     id: "detective-probe",
     userId: "detective-user",
@@ -389,8 +398,8 @@ export async function runDetectiveInvestigation(params: {
     contactInfo: "",
     status: "REPORTED",
     isDemo: false,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
   };
 
   const probeFound: FoundItem = {
@@ -407,8 +416,8 @@ export async function runDetectiveInvestigation(params: {
     contactInfo: "",
     status: "REPORTED",
     isDemo: false,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
   };
 
   const t2 = Date.now();
@@ -440,31 +449,13 @@ export async function runDetectiveInvestigation(params: {
       const found =
         params.mode === "found" ? probeFound : (entry.target as FoundItem);
 
-      const comparison =
-        entry.baseline.scores.totalScore >= 25
-          ? await comparePairWithGemini({
-              lost,
-              found,
-              baselineScores: entry.baseline.scores,
-              evidencePoints: entry.baseline.evidencePoints,
-              confidenceLevel: entry.baseline.confidenceLevel,
-              imageCache,
-            })
-          : {
-              summary: buildEvidenceSummary({
-                scores: entry.baseline.scores,
-                evidencePoints: entry.baseline.evidencePoints,
-                confidenceLevel: entry.baseline.confidenceLevel,
-              }),
-              recommendedAction:
-                "Low candidate likelihood — keep monitoring new reports.",
-              modelUsed: "Weighted Engine v2",
-              isFallback: true,
-            };
-
-      const finalScored = comparison.assessment
-        ? scoreCandidatePair(lost, found, params.weights, comparison.assessment)
-        : entry.baseline;
+      const { reasoning, finalScored } = await evaluatePairWithOptionalGemini({
+        lost,
+        found,
+        baseline: entry.baseline,
+        weights: params.weights,
+        imageCache,
+      });
 
       return {
         targetId: entry.target.id,
@@ -480,9 +471,9 @@ export async function runDetectiveInvestigation(params: {
         scores: finalScored.scores,
         confidenceLevel: finalScored.confidenceLevel,
         evidencePoints: finalScored.evidencePoints,
-        aiExplanation: comparison.summary,
-        recommendedAction: comparison.recommendedAction,
-        analysisSource: comparison.isFallback ? "heuristic" : "gemini",
+        aiExplanation: reasoning.summary,
+        recommendedAction: reasoning.recommendedAction,
+        analysisSource: reasoning.isFallback ? "heuristic" : "gemini",
       };
     })
   );

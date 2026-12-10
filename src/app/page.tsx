@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -133,20 +134,26 @@ export default function LandingPage() {
                 <>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="rounded-xl bg-slate-950/70 p-2 border border-slate-800">
-                      <img
+                      <Image
                         src={topMatch.lostItem.imageUrl ?? "/demo/lost-wallet.svg"}
                         alt={topMatch.lostItem.title}
+                        width={240}
+                        height={112}
                         className="w-full h-28 object-cover rounded-lg"
+                        unoptimized
                       />
                       <div className="mt-2 text-[11px] font-semibold text-slate-300 truncate">
                         LOST: {topMatch.lostItem.title}
                       </div>
                     </div>
                     <div className="rounded-xl bg-slate-950/70 p-2 border border-slate-800">
-                      <img
+                      <Image
                         src={topMatch.foundItem.imageUrl ?? "/demo/found-wallet.svg"}
                         alt={topMatch.foundItem.title}
+                        width={240}
+                        height={112}
                         className="w-full h-28 object-cover rounded-lg"
+                        unoptimized
                       />
                       <div className="mt-2 text-[11px] font-semibold text-slate-300 truncate">
                         FOUND: {topMatch.foundItem.title}

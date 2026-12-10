@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runDetectiveInvestigation } from "@/lib/ai/coordinator";
+import { handleApiError } from "@/lib/api-utils";
 import { resolveRequestAuth } from "@/lib/auth";
-import { DatabasePersistenceError } from "@/lib/data-store";
+import { VALID_ITEM_CATEGORIES } from "@/lib/constants";
 import { parseJsonBody, validateImageInput } from "@/lib/validation";
 import type { ItemCategory, MatchWeights } from "@/types/domain";
 
@@ -23,12 +24,18 @@ export async function POST(req: NextRequest) {
 
     const mode = body.mode === "found" ? "found" : "lost";
     const title = String(body.title ?? "").trim();
-    const category = (body.category || "Other") as ItemCategory;
+    const rawCat = String(body.category ?? "Other") as ItemCategory;
+    const category: ItemCategory = VALID_ITEM_CATEGORIES.has(rawCat)
+      ? rawCat
+      : "Other";
     const description = String(body.description ?? "").trim();
     const locationName = String(body.locationName ?? "").trim();
     const date = String(body.date ?? new Date().toISOString().slice(0, 10));
     const time = String(body.time ?? "12:00");
-    const weights = body.weights as Partial<MatchWeights> | undefined;
+    const weights =
+      body.weights && typeof body.weights === "object" && !Array.isArray(body.weights)
+        ? (body.weights as Partial<MatchWeights>)
+        : undefined;
 
     const imgCheck = validateImageInput(body.imageUrl);
     if (!imgCheck.ok) {
@@ -57,16 +64,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error) {
-    if (error instanceof DatabasePersistenceError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.statusCode }
-      );
-    }
-    console.error("[POST /api/detective]", error);
-    return NextResponse.json(
-      { error: "AI Detective investigation failed." },
-      { status: 500 }
+    return handleApiError(
+      "POST /api/detective",
+      error,
+      "AI Detective investigation failed."
     );
   }
 }

@@ -98,7 +98,7 @@ export function MatchStatusBadge({ status }: { status: MatchStatus }) {
     },
     DISMISSED: {
       label: "Dismissed",
-      cls: "bg-slate-100 text-slate-500 ring-slate-400/20",
+      cls: "bg-slate-100 text-slate-700 ring-slate-500/20",
     },
     RECOVERED: {
       label: "Recovered",
@@ -131,7 +131,7 @@ export function ScoreBar({
       <div className="flex items-center justify-between text-xs">
         <span className="font-medium text-slate-700">
           {label}{" "}
-          <span className="text-slate-400 font-normal">({weightLabel})</span>
+          <span className="text-slate-600 font-normal">({weightLabel})</span>
         </span>
         <span className="font-mono font-semibold text-slate-900">{value}%</span>
       </div>

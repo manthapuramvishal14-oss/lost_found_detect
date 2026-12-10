@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -12,19 +13,12 @@ import {
   Upload,
 } from "lucide-react";
 import { useAppState } from "@/components/AppStateProvider";
-import type { AgentActivityRecord, ItemCategory } from "@/types/domain";
-
-const CATEGORIES: ItemCategory[] = [
-  "Wallet",
-  "Water Bottle",
-  "ID Card",
-  "Electronics",
-  "Keys",
-  "Bag / Backpack",
-  "Accessories",
-  "Documents",
-  "Other",
-];
+import { ITEM_CATEGORIES } from "@/lib/constants";
+import type {
+  AgentActivityRecord,
+  ItemCategory,
+  VisualAttributes,
+} from "@/types/domain";
 
 interface CoordinatorResponse {
   ok: boolean;
@@ -32,6 +26,7 @@ interface CoordinatorResponse {
   storedInSupabase: boolean;
   pipeline: {
     runId: string;
+    visualAttributes?: VisualAttributes;
     matchesCreatedOrUpdated: Array<{
       id: string;
       scores: { totalScore: number };
@@ -238,7 +233,7 @@ export function ItemReportForm({ mode }: { mode: "lost" | "found" }) {
               onChange={(e) => setCategory(e.target.value as ItemCategory)}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             >
-              {CATEGORIES.map((c) => (
+              {ITEM_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -258,7 +253,7 @@ export function ItemReportForm({ mode }: { mode: "lost" | "found" }) {
               <span className="text-xs font-semibold text-slate-700">
                 Click to upload PNG, JPG, or WEBP
               </span>
-              <span className="text-[11px] text-slate-400 mt-1">
+              <span className="text-[11px] text-slate-600 mt-1">
                 Max 4 MB • Analyzed by Agent 1 Vision
               </span>
               <input
@@ -272,23 +267,26 @@ export function ItemReportForm({ mode }: { mode: "lost" | "found" }) {
             <div className="sm:col-span-5 rounded-2xl border border-slate-200 bg-slate-100 h-36 flex items-center justify-center overflow-hidden relative">
               {imageUrl ? (
                 <>
-                  <img
+                  <Image
                     src={imageUrl}
                     alt="Item preview"
-                    className="h-full w-full object-cover"
+                    fill
+                    sizes="(max-width: 640px) 100vw, 260px"
+                    className="object-cover"
+                    unoptimized
                   />
                   <button
                     type="button"
                     aria-label="Remove uploaded image"
                     onClick={() => setImageUrl(null)}
-                    className="absolute top-2 right-2 rounded-lg bg-slate-900/75 px-2 py-1 text-[10px] font-semibold text-white hover:bg-slate-900"
+                    className="absolute top-2 right-2 z-10 rounded-lg bg-slate-900/75 px-2 py-1 text-[10px] font-semibold text-white hover:bg-slate-900"
                   >
                     Remove
                   </button>
                 </>
               ) : (
-                <div className="text-center text-xs text-slate-400 px-3">
-                  <ImagePlus className="h-6 w-6 mx-auto mb-1 opacity-60" />
+                <div className="text-center text-xs text-slate-600 px-3">
+                  <ImagePlus className="h-6 w-6 mx-auto mb-1 opacity-70" />
                   No image attached yet
                 </div>
               )}
@@ -511,6 +509,7 @@ export function ItemReportForm({ mode }: { mode: "lost" | "found" }) {
           </ol>
         </div>
 
+        <div aria-live="polite">
         {result && (
           <div className="rounded-2xl bg-white border border-emerald-300 p-5 shadow-sm space-y-4 animate-fade-up">
             <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
@@ -531,6 +530,26 @@ export function ItemReportForm({ mode }: { mode: "lost" | "found" }) {
                 </div>
               )}
             </div>
+
+            {result.pipeline.visualAttributes && (
+              <div className="rounded-xl bg-indigo-50/70 border border-indigo-200/80 p-3 text-[11px] space-y-1 text-slate-700">
+                <div className="font-bold text-indigo-900">
+                  Agent 1 — Extracted Visual Attributes
+                </div>
+                <div>
+                  <strong>Colors:</strong>{" "}
+                  {result.pipeline.visualAttributes.primaryColors.join(", ")} •{" "}
+                  <strong>Material:</strong>{" "}
+                  {result.pipeline.visualAttributes.material}
+                </div>
+                {result.pipeline.visualAttributes.distinctiveMarks.length > 0 && (
+                  <div>
+                    <strong>Observed Marks:</strong>{" "}
+                    {result.pipeline.visualAttributes.distinctiveMarks.join("; ")}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="space-y-2">
               {result.pipeline.activities.map((act) => (
@@ -553,6 +572,7 @@ export function ItemReportForm({ mode }: { mode: "lost" | "found" }) {
             </Link>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

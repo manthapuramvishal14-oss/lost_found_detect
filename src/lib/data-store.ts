@@ -10,13 +10,21 @@ import {
   DEMO_RECOVERY_RECORDS,
 } from "@/lib/demo-seed";
 import { isSupabaseConfigured } from "@/lib/env";
+import {
+  mapDbAgentActivity,
+  mapDbAnswer,
+  mapDbFoundItem,
+  mapDbLostItem,
+  mapDbMatch,
+  mapDbNotification,
+  mapDbQuestion,
+  mapDbRecovery,
+} from "@/lib/supabase/mappers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isValidUuid } from "@/lib/validation";
 import type {
   AgentActivityRecord,
-  ConfidenceLevel,
   DemoPersona,
-  EvidencePoint,
   FoundItem,
   HydratedMatch,
   LostItem,
@@ -25,7 +33,6 @@ import type {
   NotificationRecord,
   RecoveryRecord,
   RecoveryStage,
-  ScoreBreakdown,
   StageHistoryEntry,
   VerificationAnswer,
   VerificationQuestion,
@@ -61,6 +68,11 @@ interface InMemoryStore {
   agentActivity: AgentActivityRecord[];
 }
 
+export interface ViewerAuthInfo {
+  role?: string;
+  viewerUserId?: string | null;
+}
+
 const globalForStore = globalThis as unknown as {
   __lfdStore?: InMemoryStore;
   __lfdSupabaseOverride?: SupabaseClient | null;
@@ -69,7 +81,9 @@ const globalForStore = globalThis as unknown as {
 /**
  * Test hook to inject a mock/test Supabase client without mutating process.env.
  */
-export function setSupabaseClientForTesting(client: SupabaseClient | null | undefined) {
+export function setSupabaseClientForTesting(
+  client: SupabaseClient | null | undefined
+) {
   globalForStore.__lfdSupabaseOverride = client;
 }
 
@@ -120,29 +134,36 @@ function toUuidOrNull(id: string | undefined | null): string | null {
   return isValidUuid(id) ? id : null;
 }
 
+function isModeratorRole(options: {
+  allowPrivate?: boolean;
+  role?: string;
+  persona?: DemoPersona;
+}): boolean {
+  return Boolean(
+    options.allowPrivate ||
+      options.role === "moderator" ||
+      options.role === "admin" ||
+      options.persona === "moderator"
+  );
+}
+
 // ----------------------------------------------------------------------------
 // PRIVACY & REDACTION HELPERS
 // ----------------------------------------------------------------------------
 
+export interface SanitizeOptions {
+  persona?: DemoPersona;
+  role?: string;
+  viewerUserId?: string | null;
+  allowPrivate?: boolean;
+  isVerifiedMatch?: boolean;
+}
+
 export function sanitizeLostItem(
   item: LostItem,
-  options: {
-    persona?: DemoPersona;
-    role?: string;
-    viewerUserId?: string | null;
-    allowPrivate?: boolean;
-    isVerifiedMatch?: boolean;
-  } = {}
+  options: SanitizeOptions = {}
 ): LostItem {
-  const isMod =
-    options.allowPrivate ||
-    options.role === "moderator" ||
-    options.role === "admin" ||
-    options.persona === "moderator";
-
-  if (isMod) {
-    return item;
-  }
+  if (isModeratorRole(options)) return item;
 
   const isOwner =
     (options.viewerUserId && item.userId === options.viewerUserId) ||
@@ -158,23 +179,9 @@ export function sanitizeLostItem(
 
 export function sanitizeFoundItem(
   item: FoundItem,
-  options: {
-    persona?: DemoPersona;
-    role?: string;
-    viewerUserId?: string | null;
-    allowPrivate?: boolean;
-    isVerifiedMatch?: boolean;
-  } = {}
+  options: SanitizeOptions = {}
 ): FoundItem {
-  const isMod =
-    options.allowPrivate ||
-    options.role === "moderator" ||
-    options.role === "admin" ||
-    options.persona === "moderator";
-
-  if (isMod) {
-    return item;
-  }
+  if (isModeratorRole(options)) return item;
 
   const isFinder =
     (options.viewerUserId && item.userId === options.viewerUserId) ||
@@ -199,13 +206,68 @@ export function sanitizeQuestion(q: VerificationQuestion): VerificationQuestion 
   };
 }
 
+function hydrateMatchRecord(params: {
+  match: MatchRecord;
+  rawLost: LostItem | undefined;
+  rawFound: FoundItem | undefined;
+  questions: VerificationQuestion[];
+  answers: VerificationAnswer[];
+  recovery: RecoveryRecord | undefined;
+  persona: DemoPersona;
+  authInfo?: ViewerAuthInfo;
+  isSupabaseMode: boolean;
+}): HydratedMatch | null {
+  if (!params.rawLost || !params.rawFound) return null;
+
+  const isVerifiedMatch =
+    params.match.status === "VERIFIED" || params.match.status === "RECOVERED";
+  const sanitizeOpts: SanitizeOptions = {
+    persona: params.persona,
+    role: params.authInfo?.role,
+    viewerUserId: params.authInfo?.viewerUserId,
+    isVerifiedMatch,
+  };
+
+  const isMod = isModeratorRole({
+    role: params.authInfo?.role,
+    persona: params.persona,
+  });
+
+  const filteredAnswers = params.answers.filter((a) => {
+    if (a.matchId !== params.match.id) return false;
+    if (isMod) return true;
+    if (params.authInfo?.viewerUserId) {
+      return a.claimantId === params.authInfo.viewerUserId;
+    }
+    // In Demo Mode without an explicit viewerUserId, only the owner view sees owner answers (never finder)
+    return !params.isSupabaseMode && params.persona === "owner";
+  });
+
+  return {
+    ...params.match,
+    lostItem: sanitizeLostItem(params.rawLost, sanitizeOpts),
+    foundItem: sanitizeFoundItem(params.rawFound, sanitizeOpts),
+    questions: params.questions
+      .filter((q) => q.matchId === params.match.id)
+      .map(sanitizeQuestion),
+    answers: filteredAnswers,
+    recovery: params.recovery ?? {
+      id: `rec-${params.match.id}`,
+      matchId: params.match.id,
+      currentStage: "MATCH_FOUND",
+      stageHistory: [],
+      updatedAt: params.match.updatedAt,
+    },
+  };
+}
+
 // ----------------------------------------------------------------------------
 // LOST & FOUND ITEMS
 // ----------------------------------------------------------------------------
 
 export async function listLostItems(
   persona: DemoPersona = "owner",
-  authInfo?: { role?: string; viewerUserId?: string | null }
+  authInfo?: ViewerAuthInfo
 ): Promise<LostItem[]> {
   const supabase = getActiveSupabase();
   if (supabase) {
@@ -227,9 +289,8 @@ export async function listLostItems(
     );
   }
 
-  const store = getDemoStore();
-  return store.lostItems
-    .slice()
+  return getDemoStore()
+    .lostItems.slice()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((item) =>
       sanitizeLostItem(item, {
@@ -242,7 +303,7 @@ export async function listLostItems(
 
 export async function listFoundItems(
   persona: DemoPersona = "owner",
-  authInfo?: { role?: string; viewerUserId?: string | null }
+  authInfo?: ViewerAuthInfo
 ): Promise<FoundItem[]> {
   const supabase = getActiveSupabase();
   if (supabase) {
@@ -264,9 +325,8 @@ export async function listFoundItems(
     );
   }
 
-  const store = getDemoStore();
-  return store.foundItems
-    .slice()
+  return getDemoStore()
+    .foundItems.slice()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((item) =>
       sanitizeFoundItem(item, {
@@ -306,13 +366,13 @@ export async function getAllRawItems(): Promise<{
   }
 
   const store = getDemoStore();
-  return {
-    lostItems: store.lostItems,
-    foundItems: store.foundItems,
-  };
+  return { lostItems: store.lostItems, foundItems: store.foundItems };
 }
 
-async function ensureProfileRow(supabase: SupabaseClient, userId: string | null) {
+async function ensureProfileRow(
+  supabase: SupabaseClient,
+  userId: string | null
+) {
   if (!userId) return;
   await supabase
     .from("profiles")
@@ -327,30 +387,28 @@ export async function saveLostItem(
     const userUuid = toUuidOrNull(item.userId);
     await ensureProfileRow(supabase, userUuid);
     const rowId = isValidUuid(item.id) ? item.id : crypto.randomUUID();
-    const payload = {
-      id: rowId,
-      user_id: userUuid,
-      title: item.title,
-      category: item.category,
-      description: item.description,
-      image_url: item.imageUrl,
-      visual_attributes: item.visualAttributes ?? {},
-      lost_date: item.lostDate,
-      lost_time: item.lostTime,
-      location_name: item.locationName,
-      location_lat: item.locationLat ?? null,
-      location_lng: item.locationLng ?? null,
-      distinguishing_features: item.distinguishingFeatures,
-      private_details: item.privateDetails ?? {},
-      contact_info: item.contactInfo ?? "",
-      status: item.status,
-      is_demo: item.isDemo,
-      updated_at: new Date().toISOString(),
-    };
-
     const { data, error } = await supabase
       .from("lost_items")
-      .upsert(payload)
+      .upsert({
+        id: rowId,
+        user_id: userUuid,
+        title: item.title,
+        category: item.category,
+        description: item.description,
+        image_url: item.imageUrl,
+        visual_attributes: item.visualAttributes ?? {},
+        lost_date: item.lostDate,
+        lost_time: item.lostTime,
+        location_name: item.locationName,
+        location_lat: item.locationLat ?? null,
+        location_lng: item.locationLng ?? null,
+        distinguishing_features: item.distinguishingFeatures,
+        private_details: item.privateDetails ?? {},
+        contact_info: item.contactInfo ?? "",
+        status: item.status,
+        is_demo: item.isDemo,
+        updated_at: new Date().toISOString(),
+      })
       .select()
       .single();
 
@@ -359,18 +417,17 @@ export async function saveLostItem(
     }
 
     return {
-      item: data ? mapDbLostItem(data as Record<string, unknown>) : { ...item, id: rowId },
+      item: data
+        ? mapDbLostItem(data as Record<string, unknown>)
+        : { ...item, id: rowId },
       persistedToSupabase: true,
     };
   }
 
   const store = getDemoStore();
   const idx = store.lostItems.findIndex((i) => i.id === item.id);
-  if (idx >= 0) {
-    store.lostItems[idx] = item;
-  } else {
-    store.lostItems.unshift(item);
-  }
+  if (idx >= 0) store.lostItems[idx] = item;
+  else store.lostItems.unshift(item);
   return { item, persistedToSupabase: false };
 }
 
@@ -382,29 +439,27 @@ export async function saveFoundItem(
     const userUuid = toUuidOrNull(item.userId);
     await ensureProfileRow(supabase, userUuid);
     const rowId = isValidUuid(item.id) ? item.id : crypto.randomUUID();
-    const payload = {
-      id: rowId,
-      user_id: userUuid,
-      title: item.title,
-      category: item.category,
-      description: item.description,
-      image_url: item.imageUrl,
-      visual_attributes: item.visualAttributes ?? {},
-      found_date: item.foundDate,
-      found_time: item.foundTime,
-      location_name: item.locationName,
-      location_lat: item.locationLat ?? null,
-      location_lng: item.locationLng ?? null,
-      private_notes: item.privateNotes ?? {},
-      contact_info: item.contactInfo ?? "",
-      status: item.status,
-      is_demo: item.isDemo,
-      updated_at: new Date().toISOString(),
-    };
-
     const { data, error } = await supabase
       .from("found_items")
-      .upsert(payload)
+      .upsert({
+        id: rowId,
+        user_id: userUuid,
+        title: item.title,
+        category: item.category,
+        description: item.description,
+        image_url: item.imageUrl,
+        visual_attributes: item.visualAttributes ?? {},
+        found_date: item.foundDate,
+        found_time: item.foundTime,
+        location_name: item.locationName,
+        location_lat: item.locationLat ?? null,
+        location_lng: item.locationLng ?? null,
+        private_notes: item.privateNotes ?? {},
+        contact_info: item.contactInfo ?? "",
+        status: item.status,
+        is_demo: item.isDemo,
+        updated_at: new Date().toISOString(),
+      })
       .select()
       .single();
 
@@ -413,18 +468,17 @@ export async function saveFoundItem(
     }
 
     return {
-      item: data ? mapDbFoundItem(data as Record<string, unknown>) : { ...item, id: rowId },
+      item: data
+        ? mapDbFoundItem(data as Record<string, unknown>)
+        : { ...item, id: rowId },
       persistedToSupabase: true,
     };
   }
 
   const store = getDemoStore();
   const idx = store.foundItems.findIndex((i) => i.id === item.id);
-  if (idx >= 0) {
-    store.foundItems[idx] = item;
-  } else {
-    store.foundItems.unshift(item);
-  }
+  if (idx >= 0) store.foundItems[idx] = item;
+  else store.foundItems.unshift(item);
   return { item, persistedToSupabase: false };
 }
 
@@ -460,34 +514,35 @@ export async function upsertMatch(match: MatchRecord): Promise<MatchRecord> {
         ? preservedStatus
         : match.status;
 
-    const payload = {
-      id: rowId,
-      lost_item_id: match.lostItemId,
-      found_item_id: match.foundItemId,
-      total_score: match.scores.totalScore,
-      visual_score: match.scores.visualScore,
-      description_score: match.scores.descriptionScore,
-      location_score: match.scores.locationScore,
-      date_score: match.scores.dateScore,
-      confidence_level: match.confidenceLevel,
-      status: nextStatus,
-      ai_reasoning: {
-        aiSummary: match.aiSummary,
-        weights: match.scores.weights,
-        missingDataPenalties: match.scores.missingDataPenalties,
-        dateDifferenceDays: match.dateDifferenceDays,
-        locationSummary: match.locationSummary,
-        analysisSource: match.analysisSource,
-      },
-      evidence_points: match.evidencePoints,
-      recommended_action: match.recommendedAction,
-      is_demo: match.isDemo,
-      updated_at: new Date().toISOString(),
-    };
-
     const { data: savedRow, error: upsertErr } = await supabase
       .from("matches")
-      .upsert(payload, { onConflict: "lost_item_id,found_item_id" })
+      .upsert(
+        {
+          id: rowId,
+          lost_item_id: match.lostItemId,
+          found_item_id: match.foundItemId,
+          total_score: match.scores.totalScore,
+          visual_score: match.scores.visualScore,
+          description_score: match.scores.descriptionScore,
+          location_score: match.scores.locationScore,
+          date_score: match.scores.dateScore,
+          confidence_level: match.confidenceLevel,
+          status: nextStatus,
+          ai_reasoning: {
+            aiSummary: match.aiSummary,
+            weights: match.scores.weights,
+            missingDataPenalties: match.scores.missingDataPenalties,
+            dateDifferenceDays: match.dateDifferenceDays,
+            locationSummary: match.locationSummary,
+            analysisSource: match.analysisSource,
+          },
+          evidence_points: match.evidencePoints,
+          recommended_action: match.recommendedAction,
+          is_demo: match.isDemo,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "lost_item_id,found_item_id" }
+      )
       .select()
       .single();
 
@@ -495,7 +550,6 @@ export async function upsertMatch(match: MatchRecord): Promise<MatchRecord> {
       throw new DatabasePersistenceError("upsertMatch.save", upsertErr.message);
     }
 
-    // Ensure initial recovery record exists in Supabase
     const { data: existingRec, error: recLookupErr } = await supabase
       .from("recovery_records")
       .select("id")
@@ -503,31 +557,39 @@ export async function upsertMatch(match: MatchRecord): Promise<MatchRecord> {
       .maybeSingle();
 
     if (recLookupErr) {
-      throw new DatabasePersistenceError("upsertMatch.recoveryLookup", recLookupErr.message);
+      throw new DatabasePersistenceError(
+        "upsertMatch.recoveryLookup",
+        recLookupErr.message
+      );
     }
 
     if (!existingRec) {
-      const { error: recInsertErr } = await supabase.from("recovery_records").insert({
-        id: crypto.randomUUID(),
-        match_id: rowId,
-        current_stage: "MATCH_FOUND",
-        stage_history: [
-          {
-            stage: "REPORTED",
-            timestamp: match.createdAt,
-            actor: "Reporter",
-            note: "Lost & Found item reports logged.",
-          },
-          {
-            stage: "MATCH_FOUND",
-            timestamp: match.createdAt,
-            actor: "Coordinator + Agent 2",
-            note: `Candidate match ranked at ${Math.round(match.scores.totalScore)}%.`,
-          },
-        ],
-      });
+      const { error: recInsertErr } = await supabase
+        .from("recovery_records")
+        .insert({
+          id: crypto.randomUUID(),
+          match_id: rowId,
+          current_stage: "MATCH_FOUND",
+          stage_history: [
+            {
+              stage: "REPORTED",
+              timestamp: match.createdAt,
+              actor: "Reporter",
+              note: "Lost & Found item reports logged.",
+            },
+            {
+              stage: "MATCH_FOUND",
+              timestamp: match.createdAt,
+              actor: "Coordinator + Agent 2",
+              note: `Candidate match ranked at ${Math.round(match.scores.totalScore)}%.`,
+            },
+          ],
+        });
       if (recInsertErr) {
-        throw new DatabasePersistenceError("upsertMatch.recoveryInsert", recInsertErr.message);
+        throw new DatabasePersistenceError(
+          "upsertMatch.recoveryInsert",
+          recInsertErr.message
+        );
       }
     }
 
@@ -561,11 +623,7 @@ export async function upsertMatch(match: MatchRecord): Promise<MatchRecord> {
   }
 
   store.matches.unshift(match);
-
-  const existingRecovery = store.recoveryRecords.find(
-    (r) => r.matchId === match.id
-  );
-  if (!existingRecovery) {
+  if (!store.recoveryRecords.some((r) => r.matchId === match.id)) {
     store.recoveryRecords.unshift({
       id: `rec-${match.id}`,
       matchId: match.id,
@@ -610,8 +668,7 @@ export async function updateMatchStatus(
     return data ? mapDbMatch(data as Record<string, unknown>) : null;
   }
 
-  const store = getDemoStore();
-  const m = store.matches.find((item) => item.id === matchId);
+  const m = getDemoStore().matches.find((item) => item.id === matchId);
   if (m) {
     m.status = status;
     m.updatedAt = new Date().toISOString();
@@ -673,9 +730,7 @@ export async function saveVerificationQuestions(
 
   const store = getDemoStore();
   const existing = store.questions.filter((q) => q.matchId === matchId);
-  if (existing.length > 0) {
-    return existing;
-  }
+  if (existing.length > 0) return existing;
   store.questions.push(...questions);
   return questions;
 }
@@ -698,8 +753,7 @@ export async function getRawQuestionsForMatch(
     return (data ?? []).map((r) => mapDbQuestion(r as Record<string, unknown>));
   }
 
-  const store = getDemoStore();
-  return store.questions.filter((q) => q.matchId === matchId);
+  return getDemoStore().questions.filter((q) => q.matchId === matchId);
 }
 
 export async function saveVerificationAnswer(answer: VerificationAnswer) {
@@ -724,8 +778,7 @@ export async function saveVerificationAnswer(answer: VerificationAnswer) {
     return;
   }
 
-  const store = getDemoStore();
-  store.answers.push(answer);
+  getDemoStore().answers.push(answer);
 }
 
 // ----------------------------------------------------------------------------
@@ -737,7 +790,12 @@ export async function updateRecoveryStage(
   stage: RecoveryStage,
   actor: string,
   note: string,
-  handover?: { location?: string; time?: string; notes?: string; updatedByUserId?: string | null }
+  handover?: {
+    location?: string;
+    time?: string;
+    notes?: string;
+    updatedByUserId?: string | null;
+  }
 ): Promise<RecoveryRecord | null> {
   const supabase = getActiveSupabase();
   const now = new Date().toISOString();
@@ -750,7 +808,10 @@ export async function updateRecoveryStage(
       .maybeSingle();
 
     if (matchErr) {
-      throw new DatabasePersistenceError("updateRecoveryStage.matchLookup", matchErr.message);
+      throw new DatabasePersistenceError(
+        "updateRecoveryStage.matchLookup",
+        matchErr.message
+      );
     }
     if (!matchRow) return null;
 
@@ -761,38 +822,40 @@ export async function updateRecoveryStage(
       .maybeSingle();
 
     if (recErr) {
-      throw new DatabasePersistenceError("updateRecoveryStage.recLookup", recErr.message);
+      throw new DatabasePersistenceError(
+        "updateRecoveryStage.recLookup",
+        recErr.message
+      );
     }
 
     const existingHistory = Array.isArray(recRow?.stage_history)
       ? (recRow.stage_history as StageHistoryEntry[])
       : [];
 
-    const updatedHistory: StageHistoryEntry[] = [
-      ...existingHistory,
-      { stage, timestamp: now, actor, note },
-    ];
-
-    const recPayload = {
-      id: recRow?.id ? String(recRow.id) : crypto.randomUUID(),
-      match_id: matchId,
-      current_stage: stage,
-      stage_history: updatedHistory,
-      handover_location: handover?.location ?? recRow?.handover_location ?? null,
-      handover_time: handover?.time ?? recRow?.handover_time ?? null,
-      handover_notes: handover?.notes ?? recRow?.handover_notes ?? null,
-      updated_by: toUuidOrNull(handover?.updatedByUserId),
-      updated_at: now,
-    };
-
     const { data: savedRec, error: saveRecErr } = await supabase
       .from("recovery_records")
-      .upsert(recPayload, { onConflict: "match_id" })
+      .upsert(
+        {
+          id: recRow?.id ? String(recRow.id) : crypto.randomUUID(),
+          match_id: matchId,
+          current_stage: stage,
+          stage_history: [...existingHistory, { stage, timestamp: now, actor, note }],
+          handover_location: handover?.location ?? recRow?.handover_location ?? null,
+          handover_time: handover?.time ?? recRow?.handover_time ?? null,
+          handover_notes: handover?.notes ?? recRow?.handover_notes ?? null,
+          updated_by: toUuidOrNull(handover?.updatedByUserId),
+          updated_at: now,
+        },
+        { onConflict: "match_id" }
+      )
       .select()
       .single();
 
     if (saveRecErr) {
-      throw new DatabasePersistenceError("updateRecoveryStage.recSave", saveRecErr.message);
+      throw new DatabasePersistenceError(
+        "updateRecoveryStage.recSave",
+        saveRecErr.message
+      );
     }
 
     const nextMatchStatus: MatchStatus | undefined =
@@ -827,7 +890,10 @@ export async function updateRecoveryStage(
     const results = await Promise.all(updates);
     for (const r of results) {
       if (r.error) {
-        throw new DatabasePersistenceError("updateRecoveryStage.syncStatus", r.error.message);
+        throw new DatabasePersistenceError(
+          "updateRecoveryStage.syncStatus",
+          r.error.message
+        );
       }
     }
 
@@ -852,12 +918,7 @@ export async function updateRecoveryStage(
 
   record.currentStage = stage;
   record.updatedAt = now;
-  record.stageHistory.push({
-    stage,
-    timestamp: now,
-    actor,
-    note,
-  });
+  record.stageHistory.push({ stage, timestamp: now, actor, note });
 
   if (handover?.location) record.handoverLocation = handover.location;
   if (handover?.time) record.handoverTime = handover.time;
@@ -899,13 +960,9 @@ export async function addNotificationDeduplicated(
         .eq("match_id", matchUuid)
         .eq("type", notification.type);
 
-      if (userUuid) {
-        dupQuery = dupQuery.eq("user_id", userUuid);
-      } else {
-        dupQuery = dupQuery.contains("metadata", {
-          targetPersona: notification.targetPersona,
-        });
-      }
+      dupQuery = userUuid
+        ? dupQuery.eq("user_id", userUuid)
+        : dupQuery.contains("metadata", { targetPersona: notification.targetPersona });
 
       const { data: existing, error: dupErr } = await dupQuery.maybeSingle();
       if (dupErr) {
@@ -940,7 +997,6 @@ export async function addNotificationDeduplicated(
       .single();
 
     if (error) {
-      // Unique constraint violation on idx_notifications_dedup -> treat as deduplicated
       if (error.code === "23505") {
         return {
           created: false,
@@ -970,9 +1026,7 @@ export async function addNotificationDeduplicated(
       notification.type !== "RECOVERY_UPDATE"
   );
 
-  if (existing) {
-    return { created: false, notification: existing };
-  }
+  if (existing) return { created: false, notification: existing };
 
   const record: NotificationRecord = {
     ...notification,
@@ -987,7 +1041,7 @@ export async function addNotificationDeduplicated(
 
 export async function listNotifications(
   persona?: DemoPersona,
-  authInfo?: { role?: string; viewerUserId?: string | null }
+  authInfo?: ViewerAuthInfo
 ): Promise<NotificationRecord[]> {
   const supabase = getActiveSupabase();
   if (supabase) {
@@ -996,15 +1050,11 @@ export async function listNotifications(
       .select("*")
       .order("created_at", { ascending: false });
 
-    const isMod = authInfo?.role === "moderator" || authInfo?.role === "admin";
+    const isMod = isModeratorRole({ role: authInfo?.role });
     if (!isMod) {
-      if (authInfo?.viewerUserId) {
-        query = query.or(
-          `user_id.eq.${authInfo.viewerUserId},is_demo.eq.true`
-        );
-      } else {
-        query = query.eq("is_demo", true);
-      }
+      query = authInfo?.viewerUserId
+        ? query.or(`user_id.eq.${authInfo.viewerUserId},is_demo.eq.true`)
+        : query.eq("is_demo", true);
     }
 
     const { data, error } = await query;
@@ -1028,45 +1078,28 @@ export async function listNotifications(
 
 export async function markNotificationRead(
   id: string,
-  authInfo?: { role?: string; viewerUserId?: string | null }
+  authInfo?: ViewerAuthInfo
 ) {
   const supabase = getActiveSupabase();
   if (supabase) {
-    const isMod = authInfo?.role === "moderator" || authInfo?.role === "admin";
-    if (id === "ALL") {
-      let query = supabase.from("notifications").update({ is_read: true });
-      if (!isMod && authInfo?.viewerUserId) {
-        query = query.eq("user_id", authInfo.viewerUserId);
-      } else if (!isMod) {
-        throw new DatabasePersistenceError(
-          "markNotificationRead",
-          "Authentication required to mark notifications as read.",
-          401
-        );
-      }
-      const { error } = await query;
-      if (error) {
-        throw new DatabasePersistenceError("markNotificationRead.all", error.message);
-      }
-      return;
-    }
-
-    let query = supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("id", id);
-    if (!isMod && authInfo?.viewerUserId) {
-      query = query.eq("user_id", authInfo.viewerUserId);
-    } else if (!isMod) {
+    const isMod = isModeratorRole({ role: authInfo?.role });
+    if (!isMod && !authInfo?.viewerUserId) {
       throw new DatabasePersistenceError(
         "markNotificationRead",
         "Authentication required to mark notifications as read.",
         401
       );
     }
+
+    let query = supabase.from("notifications").update({ is_read: true });
+    if (id !== "ALL") query = query.eq("id", id);
+    if (!isMod && authInfo?.viewerUserId) {
+      query = query.eq("user_id", authInfo.viewerUserId);
+    }
+
     const { error } = await query;
     if (error) {
-      throw new DatabasePersistenceError("markNotificationRead.one", error.message);
+      throw new DatabasePersistenceError("markNotificationRead", error.message);
     }
     return;
   }
@@ -1079,9 +1112,7 @@ export async function markNotificationRead(
     return;
   }
   const found = store.notifications.find((n) => n.id === id);
-  if (found) {
-    found.isRead = true;
-  }
+  if (found) found.isRead = true;
 }
 
 // ----------------------------------------------------------------------------
@@ -1125,13 +1156,12 @@ export async function recordAgentActivity(
       : { ...entry, id: rowId, createdAt: now };
   }
 
-  const store = getDemoStore();
   const record: AgentActivityRecord = {
     ...entry,
     id: crypto.randomUUID(),
     createdAt: now,
   };
-  store.agentActivity.unshift(record);
+  getDemoStore().agentActivity.unshift(record);
   return record;
 }
 
@@ -1155,9 +1185,8 @@ export async function listAgentActivity(
     );
   }
 
-  const store = getDemoStore();
-  return store.agentActivity
-    .slice()
+  return getDemoStore()
+    .agentActivity.slice()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, limit);
 }
@@ -1168,7 +1197,7 @@ export async function listAgentActivity(
 
 export async function listHydratedMatches(
   persona: DemoPersona = "owner",
-  authInfo?: { role?: string; viewerUserId?: string | null }
+  authInfo?: ViewerAuthInfo
 ): Promise<HydratedMatch[]> {
   const supabase = getActiveSupabase();
 
@@ -1214,57 +1243,20 @@ export async function listHydratedMatches(
       })
     );
 
-    const isMod = authInfo?.role === "moderator" || authInfo?.role === "admin";
-
     return (mRes.data ?? [])
       .map((row) => {
         const match = mapDbMatch(row as Record<string, unknown>);
-        const rawLost = lostMap.get(match.lostItemId);
-        const rawFound = foundMap.get(match.foundItemId);
-        if (!rawLost || !rawFound) return null;
-
-        const isVerifiedMatch =
-          match.status === "VERIFIED" || match.status === "RECOVERED";
-
-        const lostItem = sanitizeLostItem(rawLost, {
+        return hydrateMatchRecord({
+          match,
+          rawLost: lostMap.get(match.lostItemId),
+          rawFound: foundMap.get(match.foundItemId),
+          questions,
+          answers,
+          recovery: recoveryMap.get(match.id),
           persona,
-          role: authInfo?.role,
-          viewerUserId: authInfo?.viewerUserId,
-          isVerifiedMatch,
+          authInfo,
+          isSupabaseMode: true,
         });
-        const foundItem = sanitizeFoundItem(rawFound, {
-          persona,
-          role: authInfo?.role,
-          viewerUserId: authInfo?.viewerUserId,
-          isVerifiedMatch,
-        });
-
-        const matchQuestions = questions
-          .filter((q) => q.matchId === match.id)
-          .map(sanitizeQuestion);
-
-        const matchAnswers = answers.filter(
-          (a) =>
-            a.matchId === match.id &&
-            (isMod || (authInfo?.viewerUserId && a.claimantId === authInfo.viewerUserId))
-        );
-
-        const recovery = recoveryMap.get(match.id) ?? {
-          id: `rec-${match.id}`,
-          matchId: match.id,
-          currentStage: "MATCH_FOUND" as RecoveryStage,
-          stageHistory: [],
-          updatedAt: match.updatedAt,
-        };
-
-        return {
-          ...match,
-          lostItem,
-          foundItem,
-          questions: matchQuestions,
-          answers: matchAnswers,
-          recovery,
-        };
       })
       .filter((m): m is HydratedMatch => m !== null);
   }
@@ -1273,58 +1265,26 @@ export async function listHydratedMatches(
   return store.matches
     .slice()
     .sort((a, b) => b.scores.totalScore - a.scores.totalScore)
-    .map((match) => {
-      const rawLost = store.lostItems.find((i) => i.id === match.lostItemId);
-      const rawFound = store.foundItems.find((i) => i.id === match.foundItemId);
-      if (!rawLost || !rawFound) return null;
-
-      const isVerifiedMatch =
-        match.status === "VERIFIED" || match.status === "RECOVERED";
-
-      const lostItem = sanitizeLostItem(rawLost, {
+    .map((match) =>
+      hydrateMatchRecord({
+        match,
+        rawLost: store.lostItems.find((i) => i.id === match.lostItemId),
+        rawFound: store.foundItems.find((i) => i.id === match.foundItemId),
+        questions: store.questions,
+        answers: store.answers,
+        recovery: store.recoveryRecords.find((r) => r.matchId === match.id),
         persona,
-        role: authInfo?.role,
-        viewerUserId: authInfo?.viewerUserId,
-        isVerifiedMatch,
-      });
-      const foundItem = sanitizeFoundItem(rawFound, {
-        persona,
-        role: authInfo?.role,
-        viewerUserId: authInfo?.viewerUserId,
-        isVerifiedMatch,
-      });
-
-      const questions = store.questions
-        .filter((q) => q.matchId === match.id)
-        .map(sanitizeQuestion);
-
-      const answers = store.answers.filter((a) => a.matchId === match.id);
-      const recovery = store.recoveryRecords.find(
-        (r) => r.matchId === match.id
-      ) ?? {
-        id: `rec-${match.id}`,
-        matchId: match.id,
-        currentStage: "MATCH_FOUND" as RecoveryStage,
-        stageHistory: [],
-        updatedAt: match.updatedAt,
-      };
-
-      return {
-        ...match,
-        lostItem,
-        foundItem,
-        questions,
-        answers,
-        recovery,
-      };
-    })
+        authInfo,
+        isSupabaseMode: false,
+      })
+    )
     .filter((m): m is HydratedMatch => m !== null);
 }
 
 export async function getHydratedMatchById(
   matchId: string,
   persona: DemoPersona = "owner",
-  authInfo?: { role?: string; viewerUserId?: string | null }
+  authInfo?: ViewerAuthInfo
 ): Promise<HydratedMatch | null> {
   const all = await listHydratedMatches(persona, authInfo);
   return all.find((m) => m.id === matchId) ?? null;
@@ -1363,184 +1323,4 @@ export async function uploadImageIfConfigured(
 
   const { data } = supabase.storage.from("item-images").getPublicUrl(filePath);
   return { url: data.publicUrl, storedInSupabase: true };
-}
-
-// ----------------------------------------------------------------------------
-// DB ROW MAPPERS
-// ----------------------------------------------------------------------------
-
-function mapDbLostItem(row: Record<string, unknown>): LostItem {
-  return {
-    id: String(row.id),
-    userId: String(row.user_id ?? "anon"),
-    title: String(row.title ?? ""),
-    category: row.category as LostItem["category"],
-    description: String(row.description ?? ""),
-    imageUrl: (row.image_url as string | null) ?? null,
-    visualAttributes:
-      (row.visual_attributes as LostItem["visualAttributes"]) ?? null,
-    lostDate: String(row.lost_date ?? ""),
-    lostTime: String(row.lost_time ?? ""),
-    locationName: String(row.location_name ?? ""),
-    locationLat: typeof row.location_lat === "number" ? row.location_lat : undefined,
-    locationLng: typeof row.location_lng === "number" ? row.location_lng : undefined,
-    distinguishingFeatures: String(row.distinguishing_features ?? ""),
-    privateDetails: (row.private_details as LostItem["privateDetails"]) ?? undefined,
-    contactInfo: String(row.contact_info ?? ""),
-    status: (row.status as RecoveryStage) ?? "REPORTED",
-    isDemo: Boolean(row.is_demo),
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-    updatedAt: String(row.updated_at ?? new Date().toISOString()),
-  };
-}
-
-function mapDbFoundItem(row: Record<string, unknown>): FoundItem {
-  return {
-    id: String(row.id),
-    userId: String(row.user_id ?? "anon"),
-    title: String(row.title ?? ""),
-    category: row.category as FoundItem["category"],
-    description: String(row.description ?? ""),
-    imageUrl: (row.image_url as string | null) ?? null,
-    visualAttributes:
-      (row.visual_attributes as FoundItem["visualAttributes"]) ?? null,
-    foundDate: String(row.found_date ?? ""),
-    foundTime: String(row.found_time ?? ""),
-    locationName: String(row.location_name ?? ""),
-    locationLat: typeof row.location_lat === "number" ? row.location_lat : undefined,
-    locationLng: typeof row.location_lng === "number" ? row.location_lng : undefined,
-    privateNotes: (row.private_notes as FoundItem["privateNotes"]) ?? undefined,
-    contactInfo: String(row.contact_info ?? ""),
-    status: (row.status as RecoveryStage) ?? "REPORTED",
-    isDemo: Boolean(row.is_demo),
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-    updatedAt: String(row.updated_at ?? new Date().toISOString()),
-  };
-}
-
-function mapDbMatch(row: Record<string, unknown>): MatchRecord {
-  const reasoning = (row.ai_reasoning as Record<string, unknown>) ?? {};
-  const weights = (reasoning.weights as ScoreBreakdown["weights"]) ?? {
-    visual: 0.4,
-    description: 0.3,
-    location: 0.2,
-    dateTime: 0.1,
-  };
-  return {
-    id: String(row.id),
-    lostItemId: String(row.lost_item_id),
-    foundItemId: String(row.found_item_id),
-    scores: {
-      totalScore: Number(row.total_score ?? 0),
-      visualScore: Number(row.visual_score ?? 0),
-      descriptionScore: Number(row.description_score ?? 0),
-      locationScore: Number(row.location_score ?? 0),
-      dateScore: Number(row.date_score ?? 0),
-      weights,
-      missingDataPenalties: Array.isArray(reasoning.missingDataPenalties)
-        ? (reasoning.missingDataPenalties as string[])
-        : [],
-    },
-    confidenceLevel: (row.confidence_level as ConfidenceLevel) ?? "LOW",
-    status: (row.status as MatchStatus) ?? "POTENTIAL",
-    aiSummary: String(reasoning.aiSummary ?? ""),
-    evidencePoints: Array.isArray(row.evidence_points)
-      ? (row.evidence_points as EvidencePoint[])
-      : [],
-    recommendedAction: String(row.recommended_action ?? ""),
-    dateDifferenceDays: Number(reasoning.dateDifferenceDays ?? 0),
-    locationSummary: String(reasoning.locationSummary ?? ""),
-    analysisSource:
-      reasoning.analysisSource === "gemini" ? "gemini" : "heuristic",
-    isDemo: Boolean(row.is_demo),
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-    updatedAt: String(row.updated_at ?? new Date().toISOString()),
-  };
-}
-
-function mapDbQuestion(row: Record<string, unknown>): VerificationQuestion {
-  return {
-    id: String(row.id),
-    matchId: String(row.match_id),
-    questionText: String(row.question_text ?? ""),
-    hintCategory:
-      (row.hint_category as VerificationQuestion["hintCategory"]) ?? "unique_mark",
-    expectedAnswerPrivate: String(row.expected_answer_private ?? ""),
-    generatedBy: String(row.generated_by ?? "Agent 3"),
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-  };
-}
-
-function mapDbAnswer(row: Record<string, unknown>): VerificationAnswer {
-  return {
-    id: String(row.id),
-    matchId: String(row.match_id),
-    questionId: String(row.question_id),
-    claimantId: String(row.claimant_id ?? "anon"),
-    answerText: String(row.answer_text ?? ""),
-    aiSimilarityScore: Number(row.ai_similarity_score ?? 0),
-    aiEvaluation: String(row.ai_evaluation ?? ""),
-    outcome: (row.outcome as VerificationAnswer["outcome"]) ?? "PENDING",
-    reviewedBy: row.reviewed_by ? String(row.reviewed_by) : undefined,
-    reviewNotes: row.review_notes ? String(row.review_notes) : undefined,
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-  };
-}
-
-function mapDbRecovery(row: Record<string, unknown>): RecoveryRecord {
-  return {
-    id: String(row.id),
-    matchId: String(row.match_id),
-    currentStage: (row.current_stage as RecoveryStage) ?? "MATCH_FOUND",
-    stageHistory: Array.isArray(row.stage_history)
-      ? (row.stage_history as StageHistoryEntry[])
-      : [],
-    handoverLocation: row.handover_location
-      ? String(row.handover_location)
-      : undefined,
-    handoverTime: row.handover_time ? String(row.handover_time) : undefined,
-    handoverNotes: row.handover_notes ? String(row.handover_notes) : undefined,
-    updatedAt: String(row.updated_at ?? new Date().toISOString()),
-  };
-}
-
-function mapDbNotification(row: Record<string, unknown>): NotificationRecord {
-  const metadata = (row.metadata as Record<string, unknown>) ?? {};
-  const targetPersona =
-    metadata.targetPersona === "finder" || metadata.targetPersona === "moderator"
-      ? (metadata.targetPersona as DemoPersona)
-      : "owner";
-
-  return {
-    id: String(row.id),
-    userId: String(row.user_id ?? "anon"),
-    targetPersona,
-    matchId: row.match_id ? String(row.match_id) : undefined,
-    type: (row.type as NotificationRecord["type"]) ?? "MATCH_FOUND",
-    title: String(row.title ?? ""),
-    message: String(row.message ?? ""),
-    isRead: Boolean(row.is_read),
-    metadata: metadata as Record<string, string | number | boolean>,
-    isDemo: Boolean(row.is_demo),
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-  };
-}
-
-function mapDbAgentActivity(row: Record<string, unknown>): AgentActivityRecord {
-  return {
-    id: String(row.id),
-    runId: String(row.run_id ?? ""),
-    matchId: row.match_id ? String(row.match_id) : undefined,
-    itemId: row.item_id ? String(row.item_id) : undefined,
-    agentName:
-      (row.agent_name as AgentActivityRecord["agentName"]) ?? "Coordinator",
-    stageOrder: Number(row.stage_order ?? 1),
-    status: (row.status as AgentActivityRecord["status"]) ?? "COMPLETED",
-    summary: String(row.summary ?? ""),
-    details: (row.output_snapshot as Record<string, unknown>) ?? {},
-    modelUsed: String(row.model_used ?? ""),
-    isFallback: Boolean(row.is_fallback),
-    durationMs: Number(row.duration_ms ?? 0),
-    createdAt: String(row.created_at ?? new Date().toISOString()),
-  };
 }
