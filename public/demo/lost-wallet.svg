@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="640" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="leather" x1="150" y1="90" x2="490" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#27272A"/>
+      <stop offset="55%" stop-color="#18181B"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="420" rx="20" fill="url(#bg1)"/>
+  <circle cx="520" cy="90" r="110" fill="#4F46E5" opacity="0.14"/>
+  <ellipse cx="320" cy="340" rx="190" ry="22" fill="#020617" opacity="0.65"/>
+  <rect x="145" y="105" width="350" height="215" rx="22" fill="url(#leather)" stroke="#3F3F46" stroke-width="2"/>
+  <rect x="160" y="120" width="320" height="185" rx="14" stroke="#52525B" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <path d="M145 170 H495" stroke="#27272A" stroke-width="4"/>
+  <rect x="422" y="185" width="58" height="48" rx="8" fill="#18181B" stroke="#71717A" stroke-width="1.5"/>
+  <circle cx="445" cy="209" r="7" fill="#A1A1AA"/>
+  <path d="M168 292 L192 308" stroke="#71717A" stroke-width="2.5" stroke-linecap="round" opacity="0.65"/>
+  <text x="200" y="284" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="14" letter-spacing="3">BELLROY</text>
+  <rect x="24" y="24" width="142" height="30" rx="15" fill="#1E293B" stroke="#475569"/>
+  <text x="40" y="44" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="12" font-weight="600">OWNER REFERENCE</text>
+</svg>

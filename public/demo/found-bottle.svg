@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <defs>
+    <linearGradient id="bg4" x1="0" y1="0" x2="640" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#DBEAFE"/>
+    </linearGradient>
+    <linearGradient id="flask2" x1="255" y1="90" x2="385" y2="350" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="60%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#1E40AF"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="420" rx="20" fill="url(#bg4)"/>
+  <ellipse cx="324" cy="364" rx="92" ry="14" fill="#64748B" opacity="0.35"/>
+  <g transform="rotate(4 320 215)">
+    <rect x="285" y="66" width="70" height="28" rx="8" fill="#1E293B"/>
+    <path d="M295 66 C295 45 345 45 345 66" stroke="#334155" stroke-width="5" fill="none"/>
+    <rect x="279" y="92" width="82" height="15" rx="4" fill="#E2E8F0" stroke="#94A3B8"/>
+    <rect x="256" y="107" width="128" height="246" rx="26" fill="url(#flask2)" stroke="#1E40AF" stroke-width="1.5"/>
+    <rect x="272" y="119" width="20" height="218" rx="10" fill="#DBEAFE" opacity="0.28"/>
+    <circle cx="320" cy="230" r="27" fill="#FFFFFF" opacity="0.95"/>
+    <path d="M301 242 L314 219 L324 233 L331 223 L340 242 Z" fill="#2563EB"/>
+    <rect x="256" y="328" width="128" height="25" rx="12" fill="#0F172A" opacity="0.9"/>
+  </g>
+  <rect x="24" y="24" width="148" height="30" rx="15" fill="#0F172A"/>
+  <text x="39" y="44" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="12" font-weight="600">FOUND DESK PHOTO</text>
+</svg>

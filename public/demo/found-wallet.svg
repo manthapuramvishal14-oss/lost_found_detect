@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="640" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="leather2" x1="170" y1="100" x2="470" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#292524"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="420" rx="20" fill="url(#bg2)"/>
+  <ellipse cx="325" cy="345" rx="185" ry="20" fill="#64748B" opacity="0.35"/>
+  <g transform="rotate(-5 320 210)">
+    <rect x="150" y="105" width="340" height="210" rx="20" fill="url(#leather2)" stroke="#44403C" stroke-width="2"/>
+    <rect x="165" y="120" width="310" height="180" rx="13" stroke="#78716C" stroke-width="1.4" stroke-dasharray="6 5"/>
+    <rect x="424" y="184" width="54" height="46" rx="8" fill="#1C1917" stroke="#A8A29E" stroke-width="1.5"/>
+    <circle cx="445" cy="207" r="6.5" fill="#D6D3D1"/>
+    <path d="M174 287 L195 301" stroke="#A8A29E" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+    <text x="206" y="279" fill="#A8A29E" font-family="system-ui, sans-serif" font-size="13" letter-spacing="3">BELLROY</text>
+  </g>
+  <rect x="24" y="24" width="148" height="30" rx="15" fill="#0F172A"/>
+  <text x="39" y="44" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="12" font-weight="600">FOUND DESK PHOTO</text>
+</svg>
