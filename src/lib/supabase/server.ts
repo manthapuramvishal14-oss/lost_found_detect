@@ -1,7 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import type { NextRequest } from "next/server";
-import { isSupabaseAdminConfigured, isSupabaseConfigured } from "@/lib/env";
+import {
+  getSupabaseAnonKey,
+  getSupabaseServiceRoleKey,
+  getSupabaseUrl,
+  isSupabaseAdminConfigured,
+  isSupabaseConfigured,
+} from "@/lib/env";
 
 /**
  * Server-side Supabase admin/service client for backend persistence.
@@ -14,10 +20,10 @@ export function createServerSupabaseClient() {
     return null;
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const url = getSupabaseUrl();
   const key = isSupabaseAdminConfigured()
-    ? process.env.SUPABASE_SERVICE_ROLE_KEY!
-    : process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+    ? getSupabaseServiceRoleKey()
+    : getSupabaseAnonKey();
 
   return createClient(url, key, {
     auth: {
@@ -36,8 +42,8 @@ export function createServerSupabaseAuthClient(req: NextRequest) {
     return null;
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+  const url = getSupabaseUrl();
+  const anon = getSupabaseAnonKey();
   const authHeader = req.headers.get("authorization");
 
   if (authHeader?.startsWith("Bearer ")) {

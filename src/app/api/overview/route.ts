@@ -76,8 +76,10 @@ export async function GET(req: NextRequest) {
       );
     }
     console.error("[GET /api/overview]", error);
+    const detail =
+      error instanceof Error ? error.message : "Failed to load application state.";
     return NextResponse.json(
-      { error: "Failed to load application state." },
+      { error: `Failed to load application state: ${detail}` },
       { status: 500 }
     );
   }

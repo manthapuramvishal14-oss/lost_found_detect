@@ -44,41 +44,49 @@ export async function resolveRequestAuth(
     rawPersona === "finder" ? "finder" : "owner";
 
   if (isSupabaseConfigured()) {
-    const authWrapper = createServerSupabaseAuthClient(req);
-    if (authWrapper) {
-      const { data, error } = authWrapper.bearerToken
-        ? await authWrapper.client.auth.getUser(authWrapper.bearerToken)
-        : await authWrapper.client.auth.getUser();
+    try {
+      const authWrapper = createServerSupabaseAuthClient(req);
+      if (authWrapper) {
+        const { data, error } = authWrapper.bearerToken
+          ? await authWrapper.client.auth.getUser(authWrapper.bearerToken)
+          : await authWrapper.client.auth.getUser();
 
-      if (!error && data.user) {
-        let role: AuthRole = "user";
-        const adminOrServer = createServerSupabaseClient();
-        if (adminOrServer) {
-          const { data: profile } = await adminOrServer
-            .from("profiles")
-            .select("role")
-            .eq("id", data.user.id)
-            .maybeSingle();
+        if (!error && data.user) {
+          let role: AuthRole = "user";
+          try {
+            const adminOrServer = createServerSupabaseClient();
+            if (adminOrServer) {
+              const { data: profile } = await adminOrServer
+                .from("profiles")
+                .select("role")
+                .eq("id", data.user.id)
+                .maybeSingle();
 
-          if (
-            profile?.role === "moderator" ||
-            profile?.role === "admin" ||
-            profile?.role === "user"
-          ) {
-            role = profile.role;
+              if (
+                profile?.role === "moderator" ||
+                profile?.role === "admin" ||
+                profile?.role === "user"
+              ) {
+                role = profile.role;
+              }
+            }
+          } catch {
+            // Fall back to standard 'user' role if profile lookup fails
           }
-        }
 
-        return {
-          mode: "supabase",
-          isAuthenticated: true,
-          userId: data.user.id,
-          email: data.user.email ?? null,
-          role,
-          demoView: safeDemoView,
-          demoParticipantId: null,
-        };
+          return {
+            mode: "supabase",
+            isAuthenticated: true,
+            userId: data.user.id,
+            email: data.user.email ?? null,
+            role,
+            demoView: safeDemoView,
+            demoParticipantId: null,
+          };
+        }
       }
+    } catch {
+      // Unauthenticated or unreachable Supabase Auth session degrades safely to anonymous
     }
 
     return {

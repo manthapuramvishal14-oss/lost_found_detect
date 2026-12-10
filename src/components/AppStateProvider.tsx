@@ -67,7 +67,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         cache: "no-store",
       });
       if (!res.ok) {
-        throw new Error(`Overview request failed (${res.status})`);
+        let serverDetail = "";
+        try {
+          const errJson = (await res.json()) as { error?: string };
+          if (errJson?.error) serverDetail = `: ${errJson.error}`;
+        } catch {
+          // ignore non-JSON error body
+        }
+        throw new Error(`Overview request failed (${res.status})${serverDetail}`);
       }
       return (await res.json()) as OverviewPayload;
     },

@@ -36,7 +36,14 @@ export class DatabasePersistenceError extends Error {
   readonly operation: string;
 
   constructor(operation: string, detail: string, statusCode = 503) {
-    super(`Database operation failed (${operation}): ${detail}`);
+    const missingSchema =
+      detail.includes("does not exist") ||
+      detail.includes("schema cache") ||
+      detail.includes("PGRST205");
+    const hint = missingSchema
+      ? " — Please run supabase/schema.sql in your Supabase SQL Editor."
+      : "";
+    super(`Database operation failed (${operation}): ${detail}${hint}`);
     this.name = "DatabasePersistenceError";
     this.operation = operation;
     this.statusCode = statusCode;

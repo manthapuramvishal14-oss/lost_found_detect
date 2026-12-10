@@ -793,4 +793,20 @@ describe("Security, Authorization, Validation & Persistence Remediation", () => 
     assert.equal(recoveredRes.status, 200);
     assert.equal((await recoveredRes.json()).recovery.currentStage, "RECOVERED");
   });
+
+  it("ignores malformed NEXT_PUBLIC_SUPABASE_URL instead of crashing /api/overview with 500", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "not-a-valid-url";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "some-anon-key";
+      const res = await overviewGet(new NextRequest("http://localhost:3000/api/overview"));
+      assert.equal(res.status, 200);
+    } finally {
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+    }
+  });
 });

@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { getGeminiModel, isGeminiConfigured } from "@/lib/env";
+import { getGeminiApiKey, getGeminiModel } from "@/lib/env";
 import {
   buildEvidenceSummary,
   STOP_WORDS,
@@ -18,8 +18,9 @@ import type {
 } from "@/types/domain";
 
 function getClient(): GoogleGenAI | null {
-  if (!isGeminiConfigured()) return null;
-  return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) return null;
+  return new GoogleGenAI({ apiKey });
 }
 
 function parseDataUrl(
